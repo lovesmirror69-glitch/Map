@@ -1,0 +1,342 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+#wrap { width: 100%; }
+canvas { display: block; width: 100%; }
+#info-panel {
+  margin-top: 12px; padding: 12px 16px;
+  border: 0.5px solid var(--color-border-secondary,#ccc);
+  border-radius: 8px; min-height: 72px;
+  font-size: 13px; color: var(--color-text-secondary,#555);
+  background: var(--color-background-secondary,#f8f8f6);
+  line-height: 1.6;
+}
+#info-panel .node-name { font-size: 16px; font-weight: 500; color: var(--color-text-primary,#111); margin-bottom: 3px; }
+.rev-bar-wrap { margin-top: 8px; }
+.rev-bar-label { font-size: 12px; color: var(--color-text-tertiary,#aaa); margin-bottom: 3px; }
+.rev-bar { height: 7px; border-radius: 3px; margin-bottom: 5px; }
+#legend {
+  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  margin-top: 10px; font-size: 12px;
+  color: var(--color-text-secondary,#666);
+}
+.leg-item { display: flex; align-items: center; gap: 6px; }
+.leg-dot { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0; }
+</style>
+
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="info-panel">
+    <div style="color:var(--color-text-tertiary,#aaa);font-size:12px;">Click any node — top number = profit margin % · bottom number = net profit · ring thickness = margin efficiency</div>
+  </div>
+  <div id="legend">
+    <div class="leg-item"><div class="leg-dot" style="background:#f7f7f5;border:3px solid #ddd;"></div> white — building</div>
+    <div class="leg-item"><div class="leg-dot" style="background:linear-gradient(90deg,#f5f5f5 50%,#333 50%);border:2px solid #999;"></div> half — building+collecting</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#888;border:3px solid #555;"></div> grey — neutral</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#1a1a1a;border:3px solid #000;"></div> black — collecting</div>
+    <div class="leg-item">ring thickness = profit margin efficiency</div>
+  </div>
+</div>
+
+<script>
+const catColor = { food:'#639922', water:'#378ADD', health:'#E24B4A', finance:'#BA7517', media:'#7F77DD', infra:'#888780' };
+
+const nodes = [
+  { id:0,  label:'Fast food',         ring:'white',    cat:'food',    flows:['health','finance'],
+    rev:'$367B', revB:367, profit:'$25B', profitB:25, margin:7,
+    desc:'Revenue $367B. Net profit ~$25B. Food, labor, rent consume 93% of revenue. Volume and brand premium compress wages systematically. Builds metabolic disease burden for health nodes.' },
+  { id:1,  label:'Processed food',    ring:'white',    cat:'food',    flows:['health','finance'],
+    rev:'$800B', revB:800, profit:'$70B', profitB:70, margin:9,
+    desc:'Revenue ~$800B US packaged food. Net profit ~$70B at 9%. Low-cost HFCS and seed oil inputs are the margin engine. ADM: Vanguard 12.89% (SEC 13G/A). Seeds chronic inflammatory load from earliest life.' },
+  { id:2,  label:'Organic food',      ring:'grey',     cat:'food',    flows:['food','finance'],
+    rev:'$65B', revB:65, profit:'$3B', profitB:3, margin:5,
+    desc:'Revenue ~$65B. Net profit ~$3B at 5%. Premium pricing captures exit-seeking consumers. General Mills (Annie\'s, Cascadian Farm): Vanguard 12.02%, BlackRock 10.1%. Escape route owned.' },
+  { id:3,  label:'Ingredient supply', ring:'white',    cat:'food',    flows:['health','food'],
+    rev:'$120B', revB:120, profit:'$6B', profitB:6, margin:5,
+    desc:'Revenue ~$120B. ADM $85B globally. Net margin ~5% on commodity scale. Produces HFCS and modified starches — cheap inputs making processed food margins possible. Vanguard 12.89%, BlackRock 7.9%.' },
+  { id:4,  label:'Municipal water',   ring:'halfhalf', cat:'water',   flows:['health','finance'],
+    rev:'$130B', revB:130, profit:'$10B', profitB:10, margin:8,
+    desc:'Revenue ~$130B. Regulated ~8% margin = ~$10B. American Water Works: Vanguard 12.34%, BlackRock 9.5% (SEC confirmed). Infrastructure cost guaranteed by regulation. Deposits PFAS, THMs, fluoride simultaneously.' },
+  { id:5,  label:'Bottled water',     ring:'black',    cat:'water',   flows:[],
+    rev:'$100B', revB:100, profit:'$18B', profitB:18, margin:18,
+    desc:'Revenue ~$100B. Profit ~$18B at 18%. Source cost near zero — municipal tap purified and re-sold. Aquafina (Pepsi: Vanguard 9.55%), Dasani (Coca-Cola: Vanguard 7.55%). 1,000-10,000x markup.' },
+  { id:6,  label:'Water treatment',   ring:'white',    cat:'water',   flows:['health','media'],
+    rev:'$35B', revB:35, profit:'$4B', profitB:4, margin:12,
+    desc:'Revenue ~$35B. Ecolab $15.9B TTM, Vanguard 8.86%. Net margin ~12%. Chloramine and fluoride treatment seeds disinfection byproducts. PFAS in 45% of US water. Neurological burden accumulates downstream.' },
+  { id:7,  label:'Pharma',            ring:'black',    cat:'health',  flows:[],
+    rev:'$600B', revB:600, profit:'$150B', profitB:150, margin:25,
+    desc:'Revenue ~$600B US pharmaceutical. Net profit ~$150B at 25% operating margin confirmed GAO and Bain & Company. Highest sustained margins of any industry. Collects on disease burden built by food and water nodes.' },
+  { id:8,  label:'Hospitals',         ring:'black',    cat:'health',  flows:[],
+    rev:'$1.4T', revB:1400, profit:'$55B', profitB:55, margin:4,
+    desc:'Revenue ~$1.4T. Thin 4% net margin = $55B on enormous volume. High cost structure masks extraction — wages, equipment, debt service. HCA Healthcare $64B revenue alone. Terminal collection of biological damage.' },
+  { id:9,  label:'Health insurance',  ring:'halfhalf', cat:'health',  flows:['finance'],
+    rev:'$1.1T', revB:1100, profit:'$70B', profitB:70, margin:6,
+    desc:'Revenue ~$1.1T US health insurance premiums. Net profit ~$70B at 6%. UnitedHealth $370B revenue, $22B net income. Profit also via investment float on premiums. Claim denials build medical debt for collection nodes.' },
+  { id:10, label:'Diagnostics',       ring:'black',    cat:'health',  flows:[],
+    rev:'$95B', revB:95, profit:'$9B', profitB:9, margin:10,
+    desc:'Revenue ~$95B. Quest $9.8B, LabCorp $13B. Net margin ~10%. Mandatory monitoring built into every pharmaceutical treatment — annuity revenue that makes drug profitability higher than sticker price alone.' },
+  { id:11, label:'Banking',           ring:'black',    cat:'finance', flows:[],
+    rev:'$700B', revB:700, profit:'$150B', profitB:150, margin:22,
+    desc:'Revenue ~$700B US banking net interest and fee income. Net profit ~$150B at 22%. JPMorgan $49B net income 2024. Vanguard and BlackRock largest shareholders across all major banks.' },
+  { id:12, label:'Debt collection',   ring:'black',    cat:'finance', flows:[],
+    rev:'$18B', revB:18, profit:'$5B', profitB:5, margin:28,
+    desc:'Revenue ~$18B. 28% margin — buys medical debt at 2-13 cents per dollar, collects full face value. Encore Capital: BlackRock 16.8% (SEC 13G). Medical debt 57% of all collections. Purest extraction mechanism.' },
+  { id:13, label:'Mortgage',          ring:'grey',     cat:'finance', flows:['finance','health'],
+    rev:'$120B', revB:120, profit:'$18B', profitB:18, margin:15,
+    desc:'Revenue ~$120B US mortgage origination and servicing. 15% margin. Routes 30-year shelter necessity through banking. Average American pays 2-3x home value over lifetime. Financial stress documented health risk.' },
+  { id:14, label:'Retirement funds',  ring:'black',    cat:'finance', flows:[],
+    rev:'$120B', revB:120, profit:'$48B', profitB:48, margin:40,
+    desc:'Revenue ~$120B fee income on $35T AUM. 40% margin — highest efficiency extraction node. Manages worker savings and invests them back into every other node. Vanguard owns itself through 30M retirement accounts.' },
+  { id:15, label:'Streaming',         ring:'white',    cat:'media',   flows:['finance','health','media'],
+    rev:'$88B', revB:88, profit:'$15B', profitB:15, margin:17,
+    desc:'Revenue ~$88B US streaming. Net profit ~$15B at 17%. Netflix: Vanguard 8.93%, BlackRock 7.88%. Pharma advertising $5.96B/yr embedded. Occupies hours that could otherwise produce economic or political action.' },
+  { id:16, label:'Social media',      ring:'white',    cat:'media',   flows:['health','media','finance'],
+    rev:'$160B', revB:160, profit:'$48B', profitB:48, margin:30,
+    desc:'Revenue ~$160B US social media ad revenue. 30% net margin — among highest margin businesses ever created. Cost to serve additional user near zero. Dopamine disruption is the product. Feeds pharma demand.' },
+  { id:17, label:'Pharma ads',        ring:'white',    cat:'media',   flows:['health'],
+    rev:'$30B', revB:30, profit:'$8B', profitB:8, margin:27,
+    desc:'Revenue ~$30B US DTC pharma ad spend. 27% margin for platforms carrying it. Builds illness identity before diagnosis. Wegovy 96% of budget on streaming. Creates demand for black ring pharma nodes.' },
+  { id:18, label:'Telecom',           ring:'grey',     cat:'infra',   flows:['media','finance','health'],
+    rev:'$500B', revB:500, profit:'$60B', profitB:60, margin:12,
+    desc:'Revenue ~$500B US telecommunications. Net profit ~$60B at 12%. AT&T, Verizon, T-Mobile: Vanguard and BlackRock top holders. Enables every media and social node simultaneously.' },
+  { id:19, label:'Tax system',        ring:'black',    cat:'finance', flows:[],
+    rev:'$4.4T', revB:4400, profit:'N/A', profitB:0, margin:0,
+    desc:'$4.4T federal tax revenue collected. Routes $800B+ to Medicaid and $900B+ to Medicare — paying pharmaceutical and hospital nodes when individual payment fails. Public funds as final collection backstop.' },
+];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy, R, nr, selected=null, hovered=-1;
+
+function layout() {
+  const dpr=window.devicePixelRatio||1;
+  const cssW=canvas.parentElement.clientWidth;
+  const cssH=Math.round(cssW*0.92);
+  canvas.style.width=cssW+'px'; canvas.style.height=cssH+'px';
+  canvas.width=cssW*dpr; canvas.height=cssH*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  W=cssW; H=cssH; cx=W/2; cy=H/2;
+  R=Math.min(W,H)*0.36;
+  nr=Math.min(W,H)*0.062;
+}
+
+function getPos(i) {
+  const a=(i/nodes.length)*Math.PI*2-Math.PI/2;
+  return {x:cx+R*Math.cos(a), y:cy+R*Math.sin(a)};
+}
+
+function getCatCenter(cat) {
+  const m=nodes.filter(n=>n.cat===cat);
+  let sx=0,sy=0;
+  m.forEach(n=>{const p=getPos(n.id);sx+=p.x;sy+=p.y;});
+  return {x:sx/m.length,y:sy/m.length};
+}
+
+function drawHollowArrow(x1,y1,x2,y2,color,alpha) {
+  const dx=x2-x1,dy=y2-y1,len=Math.sqrt(dx*dx+dy*dy);
+  if(len<1)return;
+  const ux=dx/len,uy=dy/len,px=-uy,py=ux,hw=nr*0.16;
+  const bx=x2-ux*nr*0.45,by=y2-uy*nr*0.45;
+  ctx.save(); ctx.globalAlpha=alpha;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(bx,by);
+  ctx.strokeStyle=color; ctx.lineWidth=1.3; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x2,y2);
+  ctx.lineTo(bx+px*hw,by+py*hw);
+  ctx.lineTo(bx-px*hw,by-py*hw);
+  ctx.closePath();
+  ctx.strokeStyle=color; ctx.lineWidth=1.3; ctx.fillStyle='transparent'; ctx.stroke();
+  ctx.restore();
+}
+
+function drawLines() {
+  nodes.forEach((node,i)=>{
+    const {x,y}=getPos(i);
+    const a=(i/nodes.length)*Math.PI*2-Math.PI/2;
+    const ux=Math.cos(a),uy=Math.sin(a);
+    const sx=x-ux*(nr+2),sy=y-uy*(nr+2);
+    if(node.flows&&node.flows.length>0){
+      node.flows.forEach(tc=>{
+        const tcc=getCatCenter(tc);
+        const tdx=tcc.x-sx,tdy=tcc.y-sy,td=Math.sqrt(tdx*tdx+tdy*tdy);
+        const tux=tdx/td,tuy=tdy/td;
+        drawHollowArrow(sx,sy,tcc.x-tux*nr*2.1,tcc.y-tuy*nr*2.1,catColor[tc],selected===i?0.88:0.18);
+      });
+    } else {
+      const ex=cx-ux*(nr*1.45+2),ey=cy-uy*(nr*1.45+2);
+      ctx.save(); ctx.globalAlpha=selected===i?0.45:0.09;
+      ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey);
+      ctx.strokeStyle='rgba(150,150,150,0.6)'; ctx.lineWidth=0.5;
+      ctx.setLineDash([3,5]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+    }
+  });
+}
+
+function drawNode(node,i,hover) {
+  const {x,y}=getPos(i);
+  const cc=catColor[node.cat];
+  const isSel=selected===i;
+
+  // ring thickness from margin: 2–9px
+  const ringW=Math.max(2,Math.round(2+(node.margin/40)*7));
+
+  ctx.save();
+  if(hover||isSel){
+    ctx.beginPath(); ctx.arc(x,y,nr+9,0,Math.PI*2);
+    ctx.fillStyle='rgba(128,128,128,0.09)'; ctx.fill();
+  }
+
+  if(node.ring==='halfhalf'){
+    ctx.beginPath(); ctx.arc(x,y,nr,0,Math.PI*2);
+    ctx.fillStyle=isSel?cc+'22':'transparent'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x,y,nr,-Math.PI/2,Math.PI/2);
+    ctx.strokeStyle='#e0e0e0'; ctx.lineWidth=ringW; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x,y,nr,Math.PI/2,Math.PI*3/2);
+    ctx.strokeStyle='#1a1a1a'; ctx.lineWidth=ringW; ctx.stroke();
+  } else {
+    const fills={white:'#f7f7f5',grey:'#888888cc',black:'#2a2a2a'};
+    ctx.beginPath(); ctx.arc(x,y,nr,0,Math.PI*2);
+    ctx.fillStyle=isSel?cc+'33':fills[node.ring]; ctx.fill();
+    const strokes={white:'#ddd',grey:'#555',black:'#111'};
+    ctx.strokeStyle=isSel?cc:strokes[node.ring];
+    ctx.lineWidth=isSel?ringW+2:ringW; ctx.stroke();
+  }
+
+  // larger center dot — 62% of node radius
+  const dotR=nr*0.62;
+  ctx.beginPath(); ctx.arc(x,y,dotR,0,Math.PI*2);
+  ctx.fillStyle=node.ring==='black'?cc+'dd':node.ring==='grey'?cc+'bb':cc+'99';
+  ctx.fill();
+
+  // text inside dot
+  const dotD=dotR*2;
+  const marginFs=Math.max(8, Math.round(dotD*0.22));
+  const profitFs=Math.max(7, Math.round(dotD*0.18));
+
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle='#fff';
+
+  // top: margin %
+  const marginStr=node.margin>0?node.margin+'%':'—';
+  ctx.font=`700 ${marginFs}px var(--font-sans,sans-serif)`;
+  ctx.fillText(marginStr, x, y - dotR*0.28);
+
+  // divider line
+  ctx.beginPath();
+  ctx.moveTo(x-dotR*0.55, y+dotR*0.05);
+  ctx.lineTo(x+dotR*0.55, y+dotR*0.05);
+  ctx.strokeStyle='rgba(255,255,255,0.35)';
+  ctx.lineWidth=0.7; ctx.stroke();
+
+  // bottom: net profit
+  const profStr=node.profitB>0?node.profit:'—';
+  ctx.font=`500 ${profitFs}px var(--font-sans,sans-serif)`;
+  ctx.fillStyle='rgba(255,255,255,0.88)';
+  ctx.fillText(profStr, x, y+dotR*0.42);
+
+  // external label
+  const angle=(i/nodes.length)*Math.PI*2-Math.PI/2;
+  const lx=x+(nr+15)*Math.cos(angle);
+  const ly=y+(nr+15)*Math.sin(angle);
+  const lfs=Math.max(11,Math.round(nr*0.38));
+  const isDark=window.matchMedia('(prefers-color-scheme:dark)').matches;
+  ctx.font=`${isSel?600:400} ${lfs}px var(--font-sans,sans-serif)`;
+  ctx.fillStyle=isSel?(isDark?'#fff':'#111'):
+    node.ring==='black'?'#bbb':node.ring==='grey'?'#ccc':(isDark?'rgba(255,255,255,0.72)':'rgba(0,0,0,0.62)');
+  ctx.textAlign=Math.cos(angle)>0.1?'left':Math.cos(angle)<-0.1?'right':'center';
+  ctx.textBaseline=Math.sin(angle)>0.2?'top':Math.sin(angle)<-0.2?'bottom':'middle';
+  const words=node.label.split(' ');
+  if(words.length<=2){
+    ctx.fillText(node.label,lx,ly);
+  } else {
+    const mid=Math.ceil(words.length/2);
+    ctx.fillText(words.slice(0,mid).join(' '),lx,ly-lfs*0.6);
+    ctx.fillText(words.slice(mid).join(' '),lx,ly+lfs*0.6);
+  }
+  ctx.restore();
+}
+
+function drawCenter() {
+  ctx.save();
+  const r=nr*1.5;
+  ctx.beginPath(); ctx.arc(cx,cy,r+7,0,Math.PI*2);
+  ctx.fillStyle='rgba(226,75,74,0.07)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2);
+  ctx.fillStyle='#2a0a0a'; ctx.strokeStyle='#E24B4A'; ctx.lineWidth=2.5;
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#E24B4Add';
+  ctx.font=`500 ${Math.round(nr*0.38)}px var(--font-sans,sans-serif)`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('Institutional',cx,cy-nr*0.24);
+  ctx.fillText('ownership',cx,cy+nr*0.24);
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0,0,W,H);
+  drawLines(); drawCenter();
+  nodes.forEach((n,i)=>drawNode(n,i,hovered===i));
+}
+
+function hitTest(mx,my) {
+  for(let i=0;i<nodes.length;i++){
+    const{x,y}=getPos(i);
+    const dx=mx-x,dy=my-y;
+    if(dx*dx+dy*dy<=(nr+9)*(nr+9))return i;
+  }
+  return -1;
+}
+
+function updatePanel(i) {
+  const panel=document.getElementById('info-panel');
+  if(i<0){
+    panel.innerHTML='<div style="color:var(--color-text-tertiary,#aaa);font-size:12px;">Click any node — top number = profit margin % · bottom number = net profit · ring thickness = margin efficiency</div>';
+    return;
+  }
+  const n=nodes[i];
+  const cc=catColor[n.cat];
+  const rl={white:'white ring — building future extraction',halfhalf:'half ring — building + collecting',grey:'grey ring — neutral',black:'black ring — collecting on past investment'}[n.ring];
+  const revPct=Math.round((n.revB/4400)*100);
+  const profPct=n.profitB>0?Math.round((n.profitB/150)*100):0;
+  let flowHtml='';
+  if(n.flows&&n.flows.length>0){
+    flowHtml=`<div style="margin-top:5px;font-size:12px;">Feeds into: ${n.flows.map(f=>`<span style="color:${catColor[f]};font-weight:500;">${f}</span>`).join(' · ')}</div>`;
+  }
+  panel.innerHTML=`
+    <div class="node-name">${n.label}</div>
+    <div style="font-size:12px;color:#888;margin-bottom:5px;">${rl} &nbsp;·&nbsp; ${n.cat}</div>
+    <div style="font-size:12px;line-height:1.55;margin-bottom:6px;">${n.desc}</div>
+    <div class="rev-bar-wrap">
+      <div class="rev-bar-label">US annual revenue: ${n.rev}</div>
+      <div class="rev-bar" style="width:${Math.max(2,revPct)}%;background:${cc}55;"></div>
+      <div class="rev-bar-label">Net profit: ${n.profit} &nbsp;·&nbsp; margin: ${n.margin>0?n.margin+'%':'N/A'}</div>
+      <div class="rev-bar" style="width:${Math.max(n.profitB>0?2:0,profPct)}%;background:${cc};"></div>
+    </div>
+    ${flowHtml}
+  `;
+}
+
+function getCoords(e){
+  const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  const s=e.touches?e.touches[0]:e;
+  return{mx:(s.clientX-r.left)*(canvas.width/r.width)/dpr,my:(s.clientY-r.top)*(canvas.height/r.height)/dpr};
+}
+
+canvas.addEventListener('mousemove',e=>{
+  const{mx,my}=getCoords(e);const h=hitTest(mx,my);
+  if(h!==hovered){hovered=h;canvas.style.cursor=h>=0?'pointer':'default';draw();}
+});
+canvas.addEventListener('click',e=>{
+  const{mx,my}=getCoords(e);const h=hitTest(mx,my);
+  selected=selected===h?null:h;updatePanel(selected!==null?selected:-1);draw();
+});
+canvas.addEventListener('touchend',e=>{
+  e.preventDefault();
+  const r=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1,t=e.changedTouches[0];
+  const mx=(t.clientX-r.left)*(canvas.width/r.width)/dpr,my=(t.clientY-r.top)*(canvas.height/r.height)/dpr;
+  const h=hitTest(mx,my);selected=selected===h?null:h;updatePanel(selected!==null?selected:-1);draw();
+},{passive:false});
+window.addEventListener('resize',()=>{layout();draw();});
+layout();draw();
+</script>

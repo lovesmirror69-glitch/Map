@@ -1,0 +1,368 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+#wrap { width: 100%; padding-bottom: 8px; }
+#legend-row {
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+  margin-bottom: 14px; font-size: 12px;
+  color: var(--color-text-secondary, #555);
+}
+.leg { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.leg-swatch {
+  width: 28px; height: 6px; border-radius: 3px; flex-shrink: 0;
+  transition: opacity 0.15s;
+}
+.leg-label { font-size: 12px; }
+.leg-source { font-size: 10px; color: var(--color-text-tertiary, #aaa); margin-left: 2px; }
+.leg.off .leg-swatch { opacity: 0.2; }
+.leg.off .leg-label { opacity: 0.35; }
+canvas { display: block; width: 100%; }
+#info-panel {
+  margin-top: 12px; padding: 10px 14px;
+  border: 0.5px solid var(--color-border-secondary, #ccc);
+  border-radius: 8px; min-height: 52px;
+  font-size: 12px; color: var(--color-text-secondary, #555);
+  background: var(--color-background-secondary, #f8f8f6);
+  line-height: 1.6;
+}
+#info-panel .bracket-title {
+  font-size: 14px; font-weight: 500;
+  color: var(--color-text-primary, #111); margin-bottom: 4px;
+}
+#source-note {
+  margin-top: 8px; font-size: 11px;
+  color: var(--color-text-tertiary, #aaa); line-height: 1.6;
+}
+</style>
+
+<div id="wrap">
+  <div id="legend-row"></div>
+  <canvas id="c"></canvas>
+  <div id="info-panel">
+    <div style="color:var(--color-text-tertiary,#aaa);">Click any age bracket to see details</div>
+  </div>
+  <div id="source-note">
+    Population density: US Census ACS 2019–2023 &nbsp;·&nbsp;
+    Accumulated wealth: Federal Reserve SCF 2022 &nbsp;·&nbsp;
+    Lifetime spending: BLS Consumer Expenditure Survey 2023 &nbsp;·&nbsp;
+    Circumstantial control: analytical estimate based on documented research
+  </div>
+</div>
+
+<script>
+const brackets = ['0–10','10–20','20–30','30–40','40–50','50–60','60–70','70–80','80–90'];
+
+const vars = [
+  {
+    key: 'population',
+    label: 'Population density',
+    source: 'Census ACS 2023',
+    color: '#378ADD',
+    sourced: true,
+    values: [85, 89, 96, 100, 92, 89, 81, 60, 28],
+    context: [
+      '~40M — largest young cohort since baby boom',
+      '~42M — full social media and media exposure',
+      '~45M — entering debt and finance nodes',
+      '~47M — peak US cohort size, all nodes active',
+      '~43M — Gen X peak earning years',
+      '~42M — approaching retirement threshold',
+      '~38M — health nodes becoming dominant',
+      '~28M — mortality reducing cohort size',
+      '~13M — smallest active cohort, terminal extraction'
+    ]
+  },
+  {
+    key: 'wealth',
+    label: 'Accumulated wealth',
+    source: 'Fed SCF 2022',
+    color: '#BA7517',
+    sourced: true,
+    values: [1, 2, 8, 33, 60, 89, 100, 81, 55],
+    context: [
+      'Near zero — entirely parental wealth',
+      'Minimal — student debt offsetting any savings',
+      'Median ~$30K — debt often exceeds assets',
+      'Median ~$135K — primarily home equity',
+      'Median ~$247K — mortgage partially paid',
+      'Median ~$364K — peak earning, savings building',
+      'Peak ~$410K — mortgage paid, retirement funded',
+      'Declining ~$334K — drawdown begins',
+      'Eroding — healthcare and care costs accelerating'
+    ]
+  },
+  {
+    key: 'spending',
+    label: 'Lifetime spending',
+    source: 'BLS CEX 2023',
+    color: '#E24B4A',
+    sourced: true,
+    values: [18, 22, 58, 88, 100, 96, 75, 55, 35],
+    context: [
+      'Parents spending on this cohort — not direct',
+      'Low direct spend — partial dependency still',
+      'Rising fast — rent, food, transport, student debt',
+      'High — mortgage, children, cars, household peak',
+      'Peak — BLS data confirms 45-54 highest total spend',
+      'Near peak — income still high, obligations shifting',
+      'Declining total spend — healthcare share rising',
+      'Lower total but healthcare dominant share',
+      'Lowest total — care environment absorbs remainder'
+    ]
+  },
+  {
+    key: 'control',
+    label: 'Circumstantial control',
+    source: 'estimate',
+    color: '#639922',
+    sourced: false,
+    values: [5, 20, 45, 60, 65, 58, 45, 28, 12],
+    context: [
+      'Zero agency — food, water, environment all parental',
+      'School environment fixed — media exposure beginning',
+      'First real choices — but debt and career lock in fast',
+      'Peak practical agency — if capital exists to act',
+      'Highest control — but obligations constrain exit',
+      'Control narrowing — health dependencies emerging',
+      'Medical decisions dominating — system dependency rising',
+      'Significant dependency — care environment constraining',
+      'Minimal agency — care setting largely externally controlled'
+    ]
+  }
+];
+
+let active = new Set(vars.map(v => v.key));
+let selectedBi = null;
+let hoveredBi = null;
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, cL, cR, cT, cB, groupW, barW, gap;
+
+function layout() {
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.parentElement.clientWidth;
+  const cssH = Math.round(Math.max(240, cssW * 0.52));
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  canvas.width = cssW * dpr;
+  canvas.height = cssH * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  W = cssW; H = cssH;
+  cL = 38; cR = W - 10; cT = 14; cB = H - 42;
+  groupW = (cR - cL) / brackets.length;
+  const ac = active.size || 1;
+  gap = Math.max(1.5, groupW * 0.06);
+  barW = Math.max(3, (groupW - gap * (ac + 1)) / ac);
+}
+
+function barX(bi, vi) {
+  const ac = active.size || 1;
+  const totalW = barW * ac + gap * (ac - 1);
+  const gs = cL + bi * groupW + (groupW - totalW) / 2;
+  return gs + vi * (barW + gap);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const gridCol = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)';
+  const axisCol = isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)';
+  const labelCol = isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.6)';
+
+  // grid
+  for (let g = 0; g <= 4; g++) {
+    const y = cB - (g / 4) * (cB - cT);
+    ctx.beginPath(); ctx.moveTo(cL, y); ctx.lineTo(cR, y);
+    ctx.strokeStyle = gridCol; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.fillStyle = axisCol;
+    ctx.font = '400 10px var(--font-sans,sans-serif)';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(g * 25, cL - 4, y);
+  }
+
+  const activeList = vars.filter(v => active.has(v.key));
+
+  brackets.forEach((br, bi) => {
+    const isSel = selectedBi === bi;
+    const isHov = hoveredBi === bi;
+
+    if (isSel || isHov) {
+      const gx = cL + bi * groupW;
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.025)';
+      ctx.fillRect(gx, cT, groupW, cB - cT);
+    }
+
+    activeList.forEach((v, vi) => {
+      const val = v.values[bi];
+      const bx = barX(bi, vi);
+      const bh = (val / 100) * (cB - cT);
+      const by = cB - bh;
+      const alpha = isSel ? 'ff' : isHov ? 'dd' : 'aa';
+
+      const rx = Math.min(3, barW / 2);
+      ctx.beginPath();
+      ctx.moveTo(bx + rx, by);
+      ctx.lineTo(bx + barW - rx, by);
+      ctx.quadraticCurveTo(bx + barW, by, bx + barW, by + rx);
+      ctx.lineTo(bx + barW, cB);
+      ctx.lineTo(bx, cB);
+      ctx.lineTo(bx, by + rx);
+      ctx.quadraticCurveTo(bx, by, bx + rx, by);
+      ctx.closePath();
+      ctx.fillStyle = v.color + alpha;
+      ctx.fill();
+
+      // sourced indicator — white stripe at top
+      if (v.sourced && bh > 5) {
+        ctx.fillStyle = isDark ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.75)';
+        ctx.fillRect(bx, by, barW, 3);
+      }
+    });
+
+    // bracket label
+    const lx = cL + bi * groupW + groupW / 2;
+    ctx.fillStyle = isSel ? labelCol.replace('0.6','0.95') : axisCol;
+    ctx.font = `${isSel ? 500 : 400} 10px var(--font-sans,sans-serif)`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(br, lx, cB + 5);
+    ctx.fillStyle = axisCol;
+    ctx.font = '400 9px var(--font-sans,sans-serif)';
+    ctx.fillText('yrs', lx, cB + 17);
+  });
+
+  // wealth vs spending relationship line for context
+  if (active.has('wealth') && active.has('spending')) {
+    const wIdx = vars.findIndex(v => v.key === 'wealth');
+    const sIdx = vars.findIndex(v => v.key === 'spending');
+    const wV = vars[wIdx]; const sV = vars[sIdx];
+    const wVi = activeList.findIndex(v => v.key === 'wealth');
+    const sVi = activeList.findIndex(v => v.key === 'spending');
+    if (wVi >= 0 && sVi >= 0) {
+      // crossover annotation
+      ctx.save();
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 0.5;
+      const crossX = cL + 5.5 * groupW;
+      ctx.beginPath(); ctx.moveTo(crossX, cT); ctx.lineTo(crossX, cB);
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)';
+      ctx.font = '400 9px var(--font-sans,sans-serif)';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('wealth peaks', crossX, cT + 1);
+      ctx.fillText('spending declines', crossX, cT + 12);
+      ctx.restore();
+    }
+  }
+}
+
+function hitTest(mx, my) {
+  for (let bi = 0; bi < brackets.length; bi++) {
+    const gx = cL + bi * groupW;
+    if (mx >= gx && mx <= gx + groupW && my >= cT && my <= cB + 30) return bi;
+  }
+  return -1;
+}
+
+function updatePanel(bi) {
+  const panel = document.getElementById('info-panel');
+  if (bi < 0 || bi === null) {
+    panel.innerHTML = '<div style="color:var(--color-text-tertiary,#aaa);">Click any age bracket to see details</div>';
+    return;
+  }
+  const br = brackets[bi];
+  const activeList = vars.filter(v => active.has(v.key));
+  const rows = activeList.map(v => {
+    const val = v.values[bi];
+    const ctx_note = v.context[bi];
+    const srcBadge = v.sourced
+      ? `<span style="font-size:10px;padding:1px 5px;background:${v.color}22;color:${v.color};border-radius:3px;margin-left:4px;">${v.source}</span>`
+      : `<span style="font-size:10px;padding:1px 5px;background:rgba(128,128,128,0.1);color:var(--color-text-tertiary,#aaa);border-radius:3px;margin-left:4px;">estimate</span>`;
+    return `<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+      <span style="width:10px;height:10px;border-radius:50%;background:${v.color};display:inline-block;flex-shrink:0;position:relative;top:1px;"></span>
+      <span style="font-size:12px;min-width:120px;">${v.label}${srcBadge}</span>
+      <span style="font-weight:500;font-size:13px;min-width:28px;color:var(--color-text-primary,#111);">${val}</span>
+      <span style="font-size:11px;color:var(--color-text-tertiary,#888);">${ctx_note}</span>
+    </div>`;
+  }).join('');
+
+  // crossover insight
+  let insight = '';
+  if (active.has('wealth') && active.has('spending')) {
+    const w = vars.find(v=>v.key==='wealth').values[bi];
+    const s = vars.find(v=>v.key==='spending').values[bi];
+    if (s > w + 20) insight = `<div style="margin-top:6px;font-size:11px;color:var(--color-text-tertiary,#888);border-top:0.5px solid var(--color-border-tertiary,#eee);padding-top:6px;">Spending exceeds wealth — this bracket is running on credit or parental transfer. Finance nodes active.</div>`;
+    else if (w > s + 20) insight = `<div style="margin-top:6px;font-size:11px;color:var(--color-text-tertiary,#888);border-top:0.5px solid var(--color-border-tertiary,#eee);padding-top:6px;">Wealth exceeds spending — accumulated assets now the primary extraction target. Finance and health nodes converging.</div>`;
+    else if (Math.abs(w - s) <= 20) insight = `<div style="margin-top:6px;font-size:11px;color:var(--color-text-tertiary,#888);border-top:0.5px solid var(--color-border-tertiary,#eee);padding-top:6px;">Wealth and spending near equal — transition zone. Obligations consuming gains as fast as they accumulate.</div>`;
+  }
+
+  panel.innerHTML = `<div class="bracket-title">Age ${br}</div>${rows}${insight}`;
+}
+
+function buildLegend() {
+  const row = document.getElementById('legend-row');
+  row.innerHTML = '';
+  vars.forEach(v => {
+    const div = document.createElement('div');
+    div.className = 'leg' + (active.has(v.key) ? '' : ' off');
+    const srcText = v.sourced ? `<span class="leg-source">· ${v.source}</span>` : `<span class="leg-source">· estimate</span>`;
+    div.innerHTML = `<div class="leg-swatch" style="background:${v.color};"></div><span class="leg-label">${v.label}</span>${srcText}`;
+    div.addEventListener('click', () => {
+      if (active.has(v.key)) { if (active.size > 1) active.delete(v.key); }
+      else active.add(v.key);
+      buildLegend(); layout(); draw();
+      if (selectedBi !== null) updatePanel(selectedBi);
+    });
+    row.appendChild(div);
+  });
+}
+
+function getCoords(e) {
+  const r = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const src = e.touches ? e.touches[0] : e;
+  return {
+    mx: (src.clientX - r.left) * (canvas.width / r.width) / dpr,
+    my: (src.clientY - r.top) * (canvas.height / r.height) / dpr
+  };
+}
+
+canvas.addEventListener('mousemove', e => {
+  const { mx, my } = getCoords(e);
+  const h = hitTest(mx, my);
+  hoveredBi = h >= 0 ? h : null;
+  canvas.style.cursor = h >= 0 ? 'pointer' : 'default';
+  draw();
+});
+
+canvas.addEventListener('mouseleave', () => { hoveredBi = null; draw(); });
+
+canvas.addEventListener('click', e => {
+  const { mx, my } = getCoords(e);
+  const h = hitTest(mx, my);
+  if (h >= 0) {
+    selectedBi = selectedBi === h ? null : h;
+    updatePanel(selectedBi !== null ? selectedBi : -1);
+    draw();
+  }
+});
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  const { mx, my } = getCoords(e);
+  const h = hitTest(mx, my);
+  if (h >= 0) {
+    selectedBi = selectedBi === h ? null : h;
+    updatePanel(selectedBi !== null ? selectedBi : -1);
+    draw();
+  }
+  draw();
+}, { passive: false });
+
+window.addEventListener('resize', () => { layout(); draw(); });
+
+buildLegend();
+layout();
+draw();
+</script>
